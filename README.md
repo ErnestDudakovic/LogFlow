@@ -3,70 +3,40 @@
 Distribuirani sustav za prikupljanje i analizu logova u stvarnom vremenu.
 Projekt za kolegij Raspodijeljeni sustavi.
 
-Sustav prikuplja logove i osnovne metrike s više servisa, centralno ih pohranjuje
-i prikazuje na dashboardu. Sastoji se od više neovisnih komponenti koje komuniciraju
-mrežom, može se skalirati dodavanjem instanci i nastavlja raditi kada jedan čvor otkaže.
+## Opis
 
-## Planirana arhitektura
+Sustav prikuplja logove s više servisa i računala te ih centralno obrađuje.
+Ulazni sloj (ingest API) prima log događaje preko HTTP-a, validira njihov oblik
+i priprema ih za daljnju obradu. Komponente su zamišljene kao neovisni servisi
+koji komuniciraju mrežom.
 
-```
-izvori → load balancer → ingest-api → Redis stream → workeri → PostgreSQL → query-api → dashboard
-```
-
-| Komponenta | Uloga |
-|---|---|
-| ingest-api | Prima log događaje (FastAPI, async) |
-| Redis stream | Red poruka i međuspremnik |
-| worker | Normalizacija, oznake, agregacije |
-| PostgreSQL | Pohrana logova i agregacija |
-| query-api | Pretraga, trendovi, alarmi, dashboard |
-| load balancer | Raspodjela prometa, skaliranje |
-
-## Status
-
-- [x] **Faza 1 — Ingest API** (FastAPI servis koji prima i validira logove)
-- [ ] Faza 2 — Redis stream
-- [ ] Faza 3 — Worker + PostgreSQL
-- [ ] Faza 4 — Agregacije po vremenskim prozorima
-- [ ] Faza 5 — Query API + dashboard
-- [ ] Faza 6 — Alarmi
-- [ ] Faza 7 — Load balancing i otpornost
+Trenutno je implementiran ulazni sloj — ingest API.
 
 ## Tehnologije
 
-Python 3.11+, FastAPI, Pydantic, Uvicorn, Docker. (Redis i PostgreSQL dolaze u kasnijim fazama.)
+Python, FastAPI, Pydantic, Uvicorn.
 
-## Pokretanje (Faza 1)
+## Pokretanje
 
-### Lokalno (bez Dockera)
+Iz mape `ingest-api`:
 
-```bash
-cd ingest-api
+```
 python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+.venv\Scripts\activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload
 ```
 
-### Preko Dockera
+API je dostupan na http://localhost:8000
+Interaktivna dokumentacija: http://localhost:8000/docs
 
-```bash
-docker compose up --build
-```
+## Rute
 
-API je na `http://localhost:8000`. Interaktivna dokumentacija: `http://localhost:8000/docs`.
+- `POST /ingest` — prima jedan log događaj (servis, host, razina, poruka)
+- `GET /health` — provjera stanja servisa
+- `GET /stats` — broj primljenih logova po servisu
 
 ## Provjera
 
-```bash
-# Health check
-curl http://localhost:8000/health
-
-# Slanje jednog log događaja
-curl -X POST http://localhost:8000/ingest \
-  -H "Content-Type: application/json" \
-  -d '{"service":"auth-service","host":"node-1","level":"ERROR","message":"login failed"}'
-
-# Statistika primljenih logova po servisu
-curl http://localhost:8000/stats
-```
+Najlakše preko dokumentacije na `/docs` (gumb "Try it out" na ruti `POST /ingest`).
+Nakon slanja nekoliko logova, ruta `/stats` prikazuje broj po servisu.

@@ -1,7 +1,4 @@
 # LogFlow — orkestracija servisa.
-# FAZA 1 (Dan 1): samo ingest-api.
-# Kasnije se dodaju: redis (Faza 2), postgres + worker (Faza 3),
-# query-api (Faza 5), traefik load balancer (Faza 7).
 
 services:
   ingest-api:

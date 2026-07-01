@@ -1,8 +1,4 @@
-"""Pydantic modeli koji opisuju oblik podataka koje sustav prima.
-
-Ovdje se vidi gradivo RS2 (napredniji Python koncepti):
-type hints, Enum, Pydantic validacija i validatori polja.
-"""
+"""Pydantic modeli koji opisuju oblik podataka koje sustav prima."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
