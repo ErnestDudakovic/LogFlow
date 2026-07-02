@@ -1,10 +1,19 @@
 # LogFlow — orkestracija servisa.
 
 services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
   ingest-api:
     build: ./ingest-api
     ports:
       - "8000:8000"
     environment:
       LOGFLOW_LOG_LEVEL: INFO
+      LOGFLOW_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
     restart: unless-stopped

@@ -14,5 +14,8 @@ class Settings(BaseSettings):
     app_name: str = "logflow-ingest"
     log_level: str = "INFO"
 
+    redis_url: str = "redis://localhost:6379/0"
+    redis_stream: str = "logflow:events"
+
 
 settings = Settings()
