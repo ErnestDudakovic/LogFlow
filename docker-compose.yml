@@ -7,6 +7,19 @@ services:
       - "6379:6379"
     restart: unless-stopped
 
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: logflow
+      POSTGRES_PASSWORD: logflow
+      POSTGRES_DB: logflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
   ingest-api:
     build: ./ingest-api
     ports:
@@ -17,3 +30,17 @@ services:
     depends_on:
       - redis
     restart: unless-stopped
+
+  worker:
+    build: ./worker
+    environment:
+      LOGFLOW_LOG_LEVEL: INFO
+      LOGFLOW_REDIS_URL: redis://redis:6379/0
+      LOGFLOW_DATABASE_URL: postgresql://logflow:logflow@postgres:5432/logflow
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped
+
+volumes:
+  pgdata:
