@@ -1,4 +1,5 @@
-"""LogFlow worker — čita logove iz Redis reda i sprema ih u PostgreSQL.
+"""LogFlow worker — čita logove iz Redis reda, sprema ih u PostgreSQL
+i održava agregacije po vremenskim prozorima.
 
 Više instanci workera dijeli posao kroz Redis consumer grupu: svaka poruka
 ide samo jednom workeru, a potvrđuje se (XACK) tek nakon uspješne pohrane.
@@ -11,6 +12,7 @@ import socket
 
 from redis.asyncio import Redis
 
+from .aggregator import window_start
 from .config import settings
 from .db import Database
 from .processing import normalize
@@ -44,6 +46,11 @@ async def process_once(redis: Redis, db: Database, consumer: str) -> int:
         for message_id, fields in messages:
             record = normalize(fields)
             await db.insert_log(**record)
+            await db.upsert_aggregate(
+                window_start(record["event_time"], settings.window_seconds),
+                record["service"],
+                record["level"],
+            )
             await redis.xack(settings.redis_stream, settings.consumer_group, message_id)
             processed += 1
             logger.info(

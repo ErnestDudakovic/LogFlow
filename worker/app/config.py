@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://logflow:logflow@localhost:5432/logflow"
     batch_size: int = 50
     block_ms: int = 5000
+    window_seconds: int = 60
 
 
 settings = Settings()
