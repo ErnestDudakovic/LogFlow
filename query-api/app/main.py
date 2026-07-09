@@ -1,0 +1,69 @@
+"""LogFlow Query API — pretraga logova, trendovi i dashboard."""
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any, AsyncIterator
+
+from fastapi import FastAPI, Query
+from fastapi.staticfiles import StaticFiles
+
+from .config import settings
+from .db import Database
+
+logging.basicConfig(
+    level=settings.log_level,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("logflow.query")
+
+db = Database()
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    await db.connect()
+    logger.info("Query API spreman")
+    yield
+    await db.close()
+
+
+app = FastAPI(title="LogFlow Query API", version="0.1.0", lifespan=lifespan)
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/api/logs")
+async def get_logs(
+    service: str | None = None,
+    level: str | None = None,
+    text: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    limit: int = Query(default=settings.default_limit, ge=1),
+    offset: int = Query(default=0, ge=0),
+) -> list[dict[str, Any]]:
+    limit = min(limit, settings.max_limit)
+    return await db.query_logs(service, level, text, since, until, limit, offset)
+
+
+@app.get("/api/trends")
+async def get_trends(
+    service: str | None = None,
+    since: datetime | None = None,
+) -> list[dict[str, Any]]:
+    return await db.query_trends(service, since)
+
+
+@app.get("/api/services")
+async def get_services() -> list[str]:
+    return await db.list_services()
+
+
+app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="dashboard")

@@ -42,5 +42,16 @@ services:
       - postgres
     restart: unless-stopped
 
+  query-api:
+    build: ./query-api
+    ports:
+      - "8001:8001"
+    environment:
+      LOGFLOW_LOG_LEVEL: INFO
+      LOGFLOW_DATABASE_URL: postgresql://logflow:logflow@postgres:5432/logflow
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
 volumes:
   pgdata:

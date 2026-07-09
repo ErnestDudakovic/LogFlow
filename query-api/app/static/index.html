@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LogFlow Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
+    header { padding: 16px 24px; background: #1e293b; font-size: 20px; font-weight: 600; }
+    main { padding: 24px; max-width: 1100px; margin: 0 auto; }
+    .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 20px; }
+    .filters label { display: flex; flex-direction: column; font-size: 12px; color: #94a3b8; gap: 4px; }
+    select, input, button {
+      padding: 8px 10px; border-radius: 6px; border: 1px solid #334155;
+      background: #1e293b; color: #e2e8f0; font-size: 14px;
+    }
+    button { cursor: pointer; background: #2563eb; border-color: #2563eb; font-weight: 600; }
+    .card { background: #1e293b; border-radius: 10px; padding: 16px; margin-bottom: 20px; }
+    .card h2 { margin: 0 0 12px; font-size: 15px; color: #cbd5e1; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #334155; }
+    th { color: #94a3b8; font-weight: 600; }
+    .lvl { font-weight: 600; }
+    .ERROR, .CRITICAL { color: #f87171; }
+    .WARN { color: #fbbf24; }
+    .INFO { color: #60a5fa; }
+    .DEBUG { color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <header>LogFlow Dashboard</header>
+  <main>
+    <div class="filters">
+      <label>Servis
+        <select id="service"><option value="">svi</option></select>
+      </label>
+      <label>Razina
+        <select id="level">
+          <option value="">sve</option>
+          <option>DEBUG</option><option>INFO</option><option>WARN</option>
+          <option>ERROR</option><option>CRITICAL</option>
+        </select>
+      </label>
+      <label>Pretraga poruke
+        <input id="text" type="text" placeholder="tekst...">
+      </label>
+      <button id="refresh">Osvježi</button>
+    </div>
+
+    <div class="card">
+      <h2>Trend po vremenskim prozorima</h2>
+      <canvas id="chart" height="90"></canvas>
+    </div>
+
+    <div class="card">
+      <h2>Logovi</h2>
+      <table>
+        <thead>
+          <tr><th>Vrijeme</th><th>Servis</th><th>Host</th><th>Razina</th><th>Poruka</th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let chart;
+
+    async function loadServices() {
+      const res = await fetch("/api/services");
+      const services = await res.json();
+      const sel = $("service");
+      for (const s of services) {
+        const opt = document.createElement("option");
+        opt.value = s; opt.textContent = s;
+        sel.appendChild(opt);
+      }
+    }
+
+    function queryString() {
+      const p = new URLSearchParams();
+      if ($("service").value) p.set("service", $("service").value);
+      if ($("level").value) p.set("level", $("level").value);
+      if ($("text").value) p.set("text", $("text").value);
+      return p.toString();
+    }
+
+    async function loadLogs() {
+      const res = await fetch("/api/logs?" + queryString());
+      const logs = await res.json();
+      const tbody = $("rows");
+      tbody.innerHTML = "";
+      for (const l of logs) {
+        const tr = document.createElement("tr");
+        tr.innerHTML =
+          `<td>${new Date(l.event_time).toLocaleString()}</td>` +
+          `<td>${l.service}</td><td>${l.host}</td>` +
+          `<td class="lvl ${l.level}">${l.level}</td>` +
+          `<td>${l.message}</td>`;
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function loadTrends() {
+      const p = new URLSearchParams();
+      if ($("service").value) p.set("service", $("service").value);
+      const res = await fetch("/api/trends?" + p.toString());
+      const trends = await res.json();
+
+      const windows = [...new Set(trends.map((t) => t.window_start))].sort();
+      const levels = [...new Set(trends.map((t) => t.level))];
+      const colors = { ERROR: "#f87171", CRITICAL: "#ef4444", WARN: "#fbbf24", INFO: "#60a5fa", DEBUG: "#94a3b8" };
+
+      const datasets = levels.map((lvl) => ({
+        label: lvl,
+        data: windows.map((w) => {
+          const row = trends.find((t) => t.window_start === w && t.level === lvl);
+          return row ? row.count : 0;
+        }),
+        borderColor: colors[lvl] || "#a3a3a3",
+        tension: 0.2,
+      }));
+
+      const labels = windows.map((w) => new Date(w).toLocaleTimeString());
+      if (chart) chart.destroy();
+      chart = new Chart($("chart"), {
+        type: "line",
+        data: { labels, datasets },
+        options: { plugins: { legend: { labels: { color: "#cbd5e1" } } },
+          scales: { x: { ticks: { color: "#94a3b8" } }, y: { ticks: { color: "#94a3b8" }, beginAtZero: true } } },
+      });
+    }
+
+    async function refresh() {
+      await Promise.all([loadLogs(), loadTrends()]);
+    }
+
+    $("refresh").addEventListener("click", refresh);
+    loadServices().then(refresh);
+  </script>
+</body>
+</html>

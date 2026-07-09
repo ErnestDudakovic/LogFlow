@@ -1,0 +1,100 @@
+"""Čitanje logova i agregacija iz PostgreSQL baze."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+import asyncpg
+
+from .config import settings
+
+
+class Database:
+    def __init__(self) -> None:
+        self._pool: asyncpg.Pool | None = None
+
+    async def connect(self) -> None:
+        self._pool = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=5)
+
+    async def close(self) -> None:
+        if self._pool is not None:
+            await self._pool.close()
+            self._pool = None
+
+    async def query_logs(
+        self,
+        service: str | None,
+        level: str | None,
+        text: str | None,
+        since: datetime | None,
+        until: datetime | None,
+        limit: int,
+        offset: int,
+    ) -> list[dict[str, Any]]:
+        conditions: list[str] = []
+        params: list[Any] = []
+
+        def add(template: str, value: Any) -> None:
+            params.append(value)
+            conditions.append(template.format(n=len(params)))
+
+        if service:
+            add("service = ${n}", service.lower())
+        if level:
+            add("level = ${n}", level.upper())
+        if text:
+            add("message ILIKE ${n}", f"%{text}%")
+        if since:
+            add("event_time >= ${n}", since)
+        if until:
+            add("event_time <= ${n}", until)
+
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        params.append(limit)
+        limit_pos = len(params)
+        params.append(offset)
+        offset_pos = len(params)
+
+        sql = f"""
+            SELECT event_time, received_at, service, host, level, message, meta
+            FROM logs
+            {where}
+            ORDER BY event_time DESC
+            LIMIT ${limit_pos} OFFSET ${offset_pos}
+        """
+        assert self._pool is not None
+        rows = await self._pool.fetch(sql, *params)
+        return [dict(row) for row in rows]
+
+    async def query_trends(
+        self,
+        service: str | None,
+        since: datetime | None,
+    ) -> list[dict[str, Any]]:
+        conditions: list[str] = []
+        params: list[Any] = []
+
+        def add(template: str, value: Any) -> None:
+            params.append(value)
+            conditions.append(template.format(n=len(params)))
+
+        if service:
+            add("service = ${n}", service.lower())
+        if since:
+            add("window_start >= ${n}", since)
+
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        sql = f"""
+            SELECT window_start, service, level, count
+            FROM aggregates
+            {where}
+            ORDER BY window_start
+        """
+        assert self._pool is not None
+        rows = await self._pool.fetch(sql, *params)
+        return [dict(row) for row in rows]
+
+    async def list_services(self) -> list[str]:
+        assert self._pool is not None
+        rows = await self._pool.fetch("SELECT DISTINCT service FROM logs ORDER BY service")
+        return [row["service"] for row in rows]
