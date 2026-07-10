@@ -1,7 +1,8 @@
-"""Pristup PostgreSQL bazi za pohranu logova i agregacija."""
+"""Pristup PostgreSQL bazi za pohranu logova, agregacija i alarma."""
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 import asyncpg
 
@@ -17,6 +18,13 @@ UPSERT_AGGREGATE_SQL = """
     VALUES ($1, $2, $3, 1)
     ON CONFLICT (window_start, service, level)
     DO UPDATE SET count = aggregates.count + 1
+    RETURNING count
+"""
+
+INSERT_ALERT_EVENT_SQL = """
+    INSERT INTO alert_events (rule_id, window_start, service, level, count)
+    VALUES ($1, $2, $3, $4, $5)
+    ON CONFLICT (rule_id, window_start, service, level) DO NOTHING
 """
 
 
@@ -44,6 +52,19 @@ class Database:
         assert self._pool is not None
         await self._pool.execute(INSERT_LOG_SQL, event_time, service, host, level, message, meta)
 
-    async def upsert_aggregate(self, window: datetime, service: str, level: str) -> None:
+    async def upsert_aggregate(self, window: datetime, service: str, level: str) -> int:
         assert self._pool is not None
-        await self._pool.execute(UPSERT_AGGREGATE_SQL, window, service, level)
+        return await self._pool.fetchval(UPSERT_AGGREGATE_SQL, window, service, level)
+
+    async def load_alert_rules(self) -> list[dict[str, Any]]:
+        assert self._pool is not None
+        rows = await self._pool.fetch(
+            "SELECT id, name, service, level, threshold, enabled FROM alert_rules WHERE enabled = TRUE"
+        )
+        return [dict(row) for row in rows]
+
+    async def insert_alert_event(
+        self, rule_id: int, window: datetime, service: str, level: str, count: int
+    ) -> None:
+        assert self._pool is not None
+        await self._pool.execute(INSERT_ALERT_EVENT_SQL, rule_id, window, service, level, count)

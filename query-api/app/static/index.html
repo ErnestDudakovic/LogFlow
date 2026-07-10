@@ -28,6 +28,8 @@
     .WARN { color: #fbbf24; }
     .INFO { color: #60a5fa; }
     .DEBUG { color: #94a3b8; }
+    .alerts .card-inner { border-left: 3px solid #f87171; padding-left: 12px; }
+    .empty { color: #64748b; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -48,6 +50,11 @@
         <input id="text" type="text" placeholder="tekst...">
       </label>
       <button id="refresh">Osvježi</button>
+    </div>
+
+    <div class="card alerts">
+      <h2>Alarmi</h2>
+      <div id="alerts"></div>
     </div>
 
     <div class="card">
@@ -71,8 +78,7 @@
     let chart;
 
     async function loadServices() {
-      const res = await fetch("/api/services");
-      const services = await res.json();
+      const services = await (await fetch("/api/services")).json();
       const sel = $("service");
       for (const s of services) {
         const opt = document.createElement("option");
@@ -89,9 +95,24 @@
       return p.toString();
     }
 
+    async function loadAlerts() {
+      const alerts = await (await fetch("/api/alerts")).json();
+      const box = $("alerts");
+      if (!alerts.length) {
+        box.innerHTML = '<div class="empty">Nema aktivnih alarma.</div>';
+        return;
+      }
+      box.innerHTML = alerts.map((a) =>
+        `<div class="card-inner">
+           <strong class="${a.level}">${a.rule_name}</strong> —
+           ${a.service} / ${a.level}: <strong>${a.count}</strong> (prag ${a.threshold})
+           <span class="empty"> · ${new Date(a.triggered_at).toLocaleString()}</span>
+         </div>`
+      ).join("");
+    }
+
     async function loadLogs() {
-      const res = await fetch("/api/logs?" + queryString());
-      const logs = await res.json();
+      const logs = await (await fetch("/api/logs?" + queryString())).json();
       const tbody = $("rows");
       tbody.innerHTML = "";
       for (const l of logs) {
@@ -108,8 +129,7 @@
     async function loadTrends() {
       const p = new URLSearchParams();
       if ($("service").value) p.set("service", $("service").value);
-      const res = await fetch("/api/trends?" + p.toString());
-      const trends = await res.json();
+      const trends = await (await fetch("/api/trends?" + p.toString())).json();
 
       const windows = [...new Set(trends.map((t) => t.window_start))].sort();
       const levels = [...new Set(trends.map((t) => t.level))];
@@ -136,7 +156,7 @@
     }
 
     async function refresh() {
-      await Promise.all([loadLogs(), loadTrends()]);
+      await Promise.all([loadAlerts(), loadLogs(), loadTrends()]);
     }
 
     $("refresh").addEventListener("click", refresh);

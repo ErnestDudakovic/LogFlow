@@ -1,4 +1,4 @@
-"""LogFlow Query API — pretraga logova, trendovi i dashboard."""
+"""LogFlow Query API — pretraga logova, trendovi, alarmi i dashboard."""
 from __future__ import annotations
 
 import logging
@@ -64,6 +64,11 @@ async def get_trends(
 @app.get("/api/services")
 async def get_services() -> list[str]:
     return await db.list_services()
+
+
+@app.get("/api/alerts")
+async def get_alerts(limit: int = Query(default=50, ge=1, le=500)) -> list[dict[str, Any]]:
+    return await db.query_alerts(limit)
 
 
 app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="dashboard")

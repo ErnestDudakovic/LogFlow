@@ -1,4 +1,4 @@
-"""Čitanje logova i agregacija iz PostgreSQL baze."""
+"""Čitanje logova, agregacija i alarma iz PostgreSQL baze."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -98,3 +98,18 @@ class Database:
         assert self._pool is not None
         rows = await self._pool.fetch("SELECT DISTINCT service FROM logs ORDER BY service")
         return [row["service"] for row in rows]
+
+    async def query_alerts(self, limit: int) -> list[dict[str, Any]]:
+        assert self._pool is not None
+        rows = await self._pool.fetch(
+            """
+            SELECT e.triggered_at, e.window_start, e.service, e.level, e.count,
+                   r.name AS rule_name, r.threshold
+            FROM alert_events e
+            JOIN alert_rules r ON r.id = e.rule_id
+            ORDER BY e.triggered_at DESC
+            LIMIT $1
+            """,
+            limit,
+        )
+        return [dict(row) for row in rows]

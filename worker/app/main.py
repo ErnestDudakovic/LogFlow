@@ -1,5 +1,5 @@
-"""LogFlow worker — čita logove iz Redis reda, sprema ih u PostgreSQL
-i održava agregacije po vremenskim prozorima.
+"""LogFlow worker — čita logove iz Redis reda, sprema ih u PostgreSQL,
+održava agregacije po vremenskim prozorima i okida alarme.
 
 Više instanci workera dijeli posao kroz Redis consumer grupu: svaka poruka
 ide samo jednom workeru, a potvrđuje se (XACK) tek nakon uspješne pohrane.
@@ -9,10 +9,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
+from typing import Any
 
 from redis.asyncio import Redis
 
 from .aggregator import window_start
+from .alerts import triggered_rules
 from .config import settings
 from .db import Database
 from .processing import normalize
@@ -33,7 +35,9 @@ async def ensure_group(redis: Redis) -> None:
         pass
 
 
-async def process_once(redis: Redis, db: Database, consumer: str) -> int:
+async def process_once(
+    redis: Redis, db: Database, consumer: str, rules: list[dict[str, Any]]
+) -> int:
     response = await redis.xreadgroup(
         settings.consumer_group,
         consumer,
@@ -46,19 +50,25 @@ async def process_once(redis: Redis, db: Database, consumer: str) -> int:
         for message_id, fields in messages:
             record = normalize(fields)
             await db.insert_log(**record)
-            await db.upsert_aggregate(
-                window_start(record["event_time"], settings.window_seconds),
-                record["service"],
-                record["level"],
-            )
+
+            window = window_start(record["event_time"], settings.window_seconds)
+            count = await db.upsert_aggregate(window, record["service"], record["level"])
+
+            for rule in triggered_rules(rules, record["service"], record["level"], count):
+                await db.insert_alert_event(
+                    rule["id"], window, record["service"], record["level"], count
+                )
+                logger.warning(
+                    "ALARM '%s': %s %s = %s (prag %s)",
+                    rule["name"],
+                    record["service"],
+                    record["level"],
+                    count,
+                    rule["threshold"],
+                )
+
             await redis.xack(settings.redis_stream, settings.consumer_group, message_id)
             processed += 1
-            logger.info(
-                "pohranjen log id=%s service=%s level=%s",
-                message_id,
-                record["service"],
-                record["level"],
-            )
     return processed
 
 
@@ -69,10 +79,11 @@ async def run() -> None:
     db = Database()
     await db.connect()
     await ensure_group(redis)
-    logger.info("Worker %s spreman", consumer)
+    rules = await db.load_alert_rules()
+    logger.info("Worker %s spreman (%d pravila za alarme)", consumer, len(rules))
     try:
         while True:
-            await process_once(redis, db, consumer)
+            await process_once(redis, db, consumer, rules)
     finally:
         await db.close()
         await redis.aclose()
