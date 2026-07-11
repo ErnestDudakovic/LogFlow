@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     batch_size: int = 50
     block_ms: int = 5000
     window_seconds: int = 60
+    reclaim_idle_ms: int = 30000
 
 
 settings = Settings()

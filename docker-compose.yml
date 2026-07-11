@@ -1,10 +1,26 @@
 # LogFlow — orkestracija servisa.
+#
+# Pokretanje:            docker compose up --build
+# Skaliranje:            docker compose up --scale ingest-api=3 --scale worker=3
+# S generatorom logova:  docker compose --profile load up --build
 
 services:
+  traefik:
+    image: traefik:v3.1
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web-ingest.address=:8000"
+      - "--entrypoints.web-query.address=:8001"
+    ports:
+      - "8000:8000"
+      - "8001:8001"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
     restart: unless-stopped
 
   postgres:
@@ -13,8 +29,6 @@ services:
       POSTGRES_USER: logflow
       POSTGRES_PASSWORD: logflow
       POSTGRES_DB: logflow
-    ports:
-      - "5432:5432"
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - pgdata:/var/lib/postgresql/data
@@ -22,13 +36,16 @@ services:
 
   ingest-api:
     build: ./ingest-api
-    ports:
-      - "8000:8000"
     environment:
       LOGFLOW_LOG_LEVEL: INFO
       LOGFLOW_REDIS_URL: redis://redis:6379/0
     depends_on:
       - redis
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.ingest.entrypoints=web-ingest"
+      - "traefik.http.routers.ingest.rule=PathPrefix(`/`)"
+      - "traefik.http.services.ingest.loadbalancer.server.port=8000"
     restart: unless-stopped
 
   worker:
@@ -44,13 +61,26 @@ services:
 
   query-api:
     build: ./query-api
-    ports:
-      - "8001:8001"
     environment:
       LOGFLOW_LOG_LEVEL: INFO
       LOGFLOW_DATABASE_URL: postgresql://logflow:logflow@postgres:5432/logflow
     depends_on:
       - postgres
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.query.entrypoints=web-query"
+      - "traefik.http.routers.query.rule=PathPrefix(`/`)"
+      - "traefik.http.services.query.loadbalancer.server.port=8001"
+    restart: unless-stopped
+
+  log-generator:
+    build: ./log-generator
+    environment:
+      INGEST_URL: http://traefik:8000/ingest
+      RATE: "10"
+    depends_on:
+      - ingest-api
+    profiles: ["load"]
     restart: unless-stopped
 
 volumes:

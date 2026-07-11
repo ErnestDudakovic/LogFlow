@@ -1,8 +1,9 @@
 """LogFlow worker — čita logove iz Redis reda, sprema ih u PostgreSQL,
 održava agregacije po vremenskim prozorima i okida alarme.
 
-Više instanci workera dijeli posao kroz Redis consumer grupu: svaka poruka
-ide samo jednom workeru, a potvrđuje se (XACK) tek nakon uspješne pohrane.
+Više instanci workera dijeli posao kroz Redis consumer grupu. Ako jedan
+worker padne prije potvrde (XACK), njegove poruke ostaju "pending" i drugi
+ih worker preuzima (XAUTOCLAIM), pa se nijedan log ne izgubi.
 """
 from __future__ import annotations
 
@@ -35,6 +36,29 @@ async def ensure_group(redis: Redis) -> None:
         pass
 
 
+async def store_message(
+    db: Database, rules: list[dict[str, Any]], fields: dict[str, str]
+) -> None:
+    record = normalize(fields)
+    await db.insert_log(**record)
+
+    window = window_start(record["event_time"], settings.window_seconds)
+    count = await db.upsert_aggregate(window, record["service"], record["level"])
+
+    for rule in triggered_rules(rules, record["service"], record["level"], count):
+        await db.insert_alert_event(
+            rule["id"], window, record["service"], record["level"], count
+        )
+        logger.warning(
+            "ALARM '%s': %s %s = %s (prag %s)",
+            rule["name"],
+            record["service"],
+            record["level"],
+            count,
+            rule["threshold"],
+        )
+
+
 async def process_once(
     redis: Redis, db: Database, consumer: str, rules: list[dict[str, Any]]
 ) -> int:
@@ -48,28 +72,36 @@ async def process_once(
     processed = 0
     for _stream, messages in response or []:
         for message_id, fields in messages:
-            record = normalize(fields)
-            await db.insert_log(**record)
-
-            window = window_start(record["event_time"], settings.window_seconds)
-            count = await db.upsert_aggregate(window, record["service"], record["level"])
-
-            for rule in triggered_rules(rules, record["service"], record["level"], count):
-                await db.insert_alert_event(
-                    rule["id"], window, record["service"], record["level"], count
-                )
-                logger.warning(
-                    "ALARM '%s': %s %s = %s (prag %s)",
-                    rule["name"],
-                    record["service"],
-                    record["level"],
-                    count,
-                    rule["threshold"],
-                )
-
+            await store_message(db, rules, fields)
             await redis.xack(settings.redis_stream, settings.consumer_group, message_id)
             processed += 1
     return processed
+
+
+async def reclaim_pending(
+    redis: Redis, db: Database, consumer: str, rules: list[dict[str, Any]]
+) -> int:
+    cursor = "0-0"
+    reclaimed = 0
+    while True:
+        cursor, messages, _deleted = await redis.xautoclaim(
+            settings.redis_stream,
+            settings.consumer_group,
+            consumer,
+            settings.reclaim_idle_ms,
+            start_id=cursor,
+            count=settings.batch_size,
+        )
+        for message_id, fields in messages:
+            if fields:
+                await store_message(db, rules, fields)
+            await redis.xack(settings.redis_stream, settings.consumer_group, message_id)
+            reclaimed += 1
+        if not messages or cursor == "0-0":
+            break
+    if reclaimed:
+        logger.info("preuzeto zaostalih poruka: %d", reclaimed)
+    return reclaimed
 
 
 async def run() -> None:
@@ -84,6 +116,7 @@ async def run() -> None:
     try:
         while True:
             await process_once(redis, db, consumer, rules)
+            await reclaim_pending(redis, db, consumer, rules)
     finally:
         await db.close()
         await redis.aclose()
