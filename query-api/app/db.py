@@ -1,4 +1,4 @@
-"""Čitanje logova, agregacija i alarma iz PostgreSQL baze."""
+"""Čitanje logova, agregacija i alarma te upravljanje pravilima alarma."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -113,3 +113,27 @@ class Database:
             limit,
         )
         return [dict(row) for row in rows]
+
+    async def list_alert_rules(self) -> list[dict[str, Any]]:
+        assert self._pool is not None
+        rows = await self._pool.fetch(
+            "SELECT id, name, service, level, threshold, enabled FROM alert_rules ORDER BY id"
+        )
+        return [dict(row) for row in rows]
+
+    async def create_alert_rule(
+        self, name: str, service: str | None, level: str, threshold: int
+    ) -> dict[str, Any]:
+        assert self._pool is not None
+        row = await self._pool.fetchrow(
+            """
+            INSERT INTO alert_rules (name, service, level, threshold)
+            VALUES ($1, $2, $3, $4)
+            RETURNING id, name, service, level, threshold, enabled
+            """,
+            name,
+            service,
+            level,
+            threshold,
+        )
+        return dict(row)

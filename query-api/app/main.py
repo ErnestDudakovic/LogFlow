@@ -7,8 +7,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncIterator
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, status
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from .config import settings
 from .db import Database
@@ -21,6 +22,13 @@ logger = logging.getLogger("logflow.query")
 
 db = Database()
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+class AlertRuleIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    service: str | None = None
+    level: str
+    threshold: int = Field(ge=1)
 
 
 @asynccontextmanager
@@ -69,6 +77,17 @@ async def get_services() -> list[str]:
 @app.get("/api/alerts")
 async def get_alerts(limit: int = Query(default=50, ge=1, le=500)) -> list[dict[str, Any]]:
     return await db.query_alerts(limit)
+
+
+@app.get("/api/alert-rules")
+async def get_alert_rules() -> list[dict[str, Any]]:
+    return await db.list_alert_rules()
+
+
+@app.post("/api/alert-rules", status_code=status.HTTP_201_CREATED)
+async def create_alert_rule(rule: AlertRuleIn) -> dict[str, Any]:
+    service = rule.service.strip().lower() if rule.service else None
+    return await db.create_alert_rule(rule.name, service, rule.level.upper(), rule.threshold)
 
 
 app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="dashboard")

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import socket
+import time
 from typing import Any
 
 from redis.asyncio import Redis
@@ -111,12 +112,18 @@ async def run() -> None:
     db = Database()
     await db.connect()
     await ensure_group(redis)
+
     rules = await db.load_alert_rules()
+    last_reload = time.monotonic()
     logger.info("Worker %s spreman (%d pravila za alarme)", consumer, len(rules))
+
     try:
         while True:
             await process_once(redis, db, consumer, rules)
             await reclaim_pending(redis, db, consumer, rules)
+            if time.monotonic() - last_reload >= settings.rules_reload_seconds:
+                rules = await db.load_alert_rules()
+                last_reload = time.monotonic()
     finally:
         await db.close()
         await redis.aclose()

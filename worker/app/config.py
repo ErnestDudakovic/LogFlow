@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     block_ms: int = 5000
     window_seconds: int = 60
     reclaim_idle_ms: int = 30000
+    rules_reload_seconds: int = 30
 
 
 settings = Settings()

@@ -11,8 +11,9 @@
     body { font-family: system-ui, sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
     header { padding: 16px 24px; background: #1e293b; font-size: 20px; font-weight: 600; }
     main { padding: 24px; max-width: 1100px; margin: 0 auto; }
-    .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 20px; }
-    .filters label { display: flex; flex-direction: column; font-size: 12px; color: #94a3b8; gap: 4px; }
+    .filters, .rule-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+    .filters { margin-bottom: 20px; }
+    label { display: flex; flex-direction: column; font-size: 12px; color: #94a3b8; gap: 4px; }
     select, input, button {
       padding: 8px 10px; border-radius: 6px; border: 1px solid #334155;
       background: #1e293b; color: #e2e8f0; font-size: 14px;
@@ -28,8 +29,9 @@
     .WARN { color: #fbbf24; }
     .INFO { color: #60a5fa; }
     .DEBUG { color: #94a3b8; }
-    .alerts .card-inner { border-left: 3px solid #f87171; padding-left: 12px; }
+    .alerts .card-inner { border-left: 3px solid #f87171; padding-left: 12px; margin-bottom: 6px; }
     .empty { color: #64748b; font-size: 13px; }
+    .rules-list { margin-top: 14px; }
   </style>
 </head>
 <body>
@@ -55,6 +57,28 @@
     <div class="card alerts">
       <h2>Alarmi</h2>
       <div id="alerts"></div>
+    </div>
+
+    <div class="card">
+      <h2>Pravila za alarme</h2>
+      <div class="rule-form">
+        <label>Naziv<input id="r-name" type="text" placeholder="npr. Puno grešaka"></label>
+        <label>Servis (prazno = svi)<input id="r-service" type="text" placeholder="npr. auth-service"></label>
+        <label>Razina
+          <select id="r-level">
+            <option>DEBUG</option><option>INFO</option><option>WARN</option>
+            <option selected>ERROR</option><option>CRITICAL</option>
+          </select>
+        </label>
+        <label>Prag<input id="r-threshold" type="number" min="1" value="5" style="width:90px"></label>
+        <button id="add-rule">Dodaj pravilo</button>
+      </div>
+      <div class="rules-list">
+        <table>
+          <thead><tr><th>Naziv</th><th>Servis</th><th>Razina</th><th>Prag</th></tr></thead>
+          <tbody id="rules"></tbody>
+        </table>
+      </div>
     </div>
 
     <div class="card">
@@ -98,10 +122,7 @@
     async function loadAlerts() {
       const alerts = await (await fetch("/api/alerts")).json();
       const box = $("alerts");
-      if (!alerts.length) {
-        box.innerHTML = '<div class="empty">Nema aktivnih alarma.</div>';
-        return;
-      }
+      if (!alerts.length) { box.innerHTML = '<div class="empty">Nema aktivnih alarma.</div>'; return; }
       box.innerHTML = alerts.map((a) =>
         `<div class="card-inner">
            <strong class="${a.level}">${a.rule_name}</strong> —
@@ -109,6 +130,35 @@
            <span class="empty"> · ${new Date(a.triggered_at).toLocaleString()}</span>
          </div>`
       ).join("");
+    }
+
+    async function loadRules() {
+      const rules = await (await fetch("/api/alert-rules")).json();
+      const tbody = $("rules");
+      tbody.innerHTML = "";
+      for (const r of rules) {
+        const tr = document.createElement("tr");
+        tr.innerHTML =
+          `<td>${r.name}</td><td>${r.service ?? "svi"}</td>` +
+          `<td class="lvl ${r.level}">${r.level}</td><td>${r.threshold}</td>`;
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function addRule() {
+      const body = {
+        name: $("r-name").value || "Pravilo",
+        service: $("r-service").value || null,
+        level: $("r-level").value,
+        threshold: Number($("r-threshold").value) || 1,
+      };
+      await fetch("/api/alert-rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      $("r-name").value = ""; $("r-service").value = "";
+      await loadRules();
     }
 
     async function loadLogs() {
@@ -156,10 +206,11 @@
     }
 
     async function refresh() {
-      await Promise.all([loadAlerts(), loadLogs(), loadTrends()]);
+      await Promise.all([loadAlerts(), loadRules(), loadLogs(), loadTrends()]);
     }
 
     $("refresh").addEventListener("click", refresh);
+    $("add-rule").addEventListener("click", addRule);
     loadServices().then(refresh);
   </script>
 </body>
