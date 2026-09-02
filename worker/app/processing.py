@@ -1,4 +1,3 @@
-"""Ujednačavanje (normalizacija) log događaja pročitanih iz reda poruka."""
 from __future__ import annotations
 
 from datetime import datetime, timezone

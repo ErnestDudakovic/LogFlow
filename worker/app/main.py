@@ -1,17 +1,10 @@
-"""LogFlow worker — čita logove iz Redis reda, sprema ih u PostgreSQL,
-održava agregacije po vremenskim prozorima i okida alarme.
-
-Više instanci workera dijeli posao kroz Redis consumer grupu. Ako jedan
-worker padne prije potvrde (XACK), njegove poruke ostaju "pending" i drugi
-ih worker preuzima (XAUTOCLAIM), pa se nijedan log ne izgubi.
-"""
 from __future__ import annotations
 
 import asyncio
 import logging
 import socket
 import time
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from redis.asyncio import Redis
 
@@ -26,6 +19,19 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 logger = logging.getLogger("logflow.worker")
+
+
+async def wait_ready(
+    action: Callable[[], Awaitable[Any]], name: str, attempts: int = 30, delay: float = 2.0
+) -> None:
+    for attempt in range(1, attempts + 1):
+        try:
+            await action()
+            return
+        except Exception as exc:
+            logger.warning("Čekam %s (%d/%d): %s", name, attempt, attempts, exc)
+            await asyncio.sleep(delay)
+    raise RuntimeError(f"{name} nije dostupan nakon {attempts} pokušaja")
 
 
 async def ensure_group(redis: Redis) -> None:
@@ -107,10 +113,17 @@ async def reclaim_pending(
 
 async def run() -> None:
     consumer = settings.consumer_name or socket.gethostname()
-    redis = Redis.from_url(settings.redis_url, decode_responses=True)
-    await redis.ping()
+    # socket_timeout mora nadmasiti block vrijeme, inace klijent prekine vezu
+    # dok XREADGROUP jos ceka nove poruke
+    redis = Redis.from_url(
+        settings.redis_url,
+        decode_responses=True,
+        socket_timeout=settings.block_ms / 1000 + 5,
+    )
     db = Database()
-    await db.connect()
+
+    await wait_ready(redis.ping, "Redis")
+    await wait_ready(db.connect, "PostgreSQL")
     await ensure_group(redis)
 
     rules = await db.load_alert_rules()

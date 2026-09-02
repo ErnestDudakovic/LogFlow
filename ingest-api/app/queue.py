@@ -1,8 +1,3 @@
-"""Objava log događaja u Redis stream.
-
-`EventQueue` je tanak omotač oko Redis streama. Ingest sloj kroz njega
-dodaje događaje u red poruka (`XADD`), odvojen od bilo kakve obrade.
-"""
 from __future__ import annotations
 
 import json
@@ -21,7 +16,6 @@ class EventQueue:
         self._redis: Redis | None = None
 
     async def connect(self) -> None:
-        """Otvara vezu na Redis i provjerava je li dostupan (ping)."""
         self._redis = Redis.from_url(settings.redis_url, decode_responses=True)
         await self._redis.ping()
         logger.info("Povezan na Redis (%s)", settings.redis_url)
@@ -32,7 +26,6 @@ class EventQueue:
             self._redis = None
 
     async def is_alive(self) -> bool:
-        """Vraća True ako je Redis trenutno dostupan."""
         if self._redis is None:
             return False
         try:
@@ -41,7 +34,6 @@ class EventQueue:
             return False
 
     async def publish(self, event: LogEvent) -> str:
-        """Dodaje događaj u stream (XADD) i vraća ID poruke."""
         if self._redis is None:
             raise RuntimeError("Redis veza nije uspostavljena")
         fields = {
@@ -55,7 +47,6 @@ class EventQueue:
         return await self._redis.xadd(settings.redis_stream, fields)
 
     async def length(self) -> int:
-        """Broj poruka trenutno u streamu (0 ako Redis nije dostupan)."""
         if self._redis is None:
             return 0
         try:

@@ -1,4 +1,3 @@
-"""Pristup PostgreSQL bazi za pohranu logova, agregacija i alarma."""
 from __future__ import annotations
 
 from datetime import datetime

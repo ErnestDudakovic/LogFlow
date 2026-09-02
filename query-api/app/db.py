@@ -1,4 +1,3 @@
-"""Čitanje logova, agregacija i alarma te upravljanje pravilima alarma."""
 from __future__ import annotations
 
 from datetime import datetime

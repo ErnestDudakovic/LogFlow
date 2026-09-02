@@ -1,4 +1,3 @@
-"""Generator sintetičkih logova za testiranje opterećenja i skaliranja."""
 from __future__ import annotations
 
 import asyncio

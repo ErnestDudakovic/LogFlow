@@ -6,7 +6,7 @@
 
 services:
   traefik:
-    image: traefik:v3.1
+    image: traefik:v3.6
     command:
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
@@ -54,6 +54,7 @@ services:
       LOGFLOW_LOG_LEVEL: INFO
       LOGFLOW_REDIS_URL: redis://redis:6379/0
       LOGFLOW_DATABASE_URL: postgresql://logflow:logflow@postgres:5432/logflow
+      LOGFLOW_RECLAIM_IDLE_MS: "10000"
     depends_on:
       - redis
       - postgres

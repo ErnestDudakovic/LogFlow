@@ -1,8 +1,3 @@
-"""Konfiguracija servisa.
-
-Vrijednosti se mogu postaviti preko varijabli okruženja s prefiksom
-LOGFLOW_ (npr. LOGFLOW_LOG_LEVEL=DEBUG) ili kroz .env datoteku.
-"""
 from __future__ import annotations
 
 from pydantic_settings import BaseSettings, SettingsConfigDict

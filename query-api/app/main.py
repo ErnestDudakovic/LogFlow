@@ -1,6 +1,6 @@
-"""LogFlow Query API — pretraga logova, trendovi, alarmi i dashboard."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -31,9 +31,20 @@ class AlertRuleIn(BaseModel):
     threshold: int = Field(ge=1)
 
 
+async def wait_ready(name: str, attempts: int = 30, delay: float = 2.0) -> None:
+    for attempt in range(1, attempts + 1):
+        try:
+            await db.connect()
+            return
+        except Exception as exc:
+            logger.warning("Čekam %s (%d/%d): %s", name, attempt, attempts, exc)
+            await asyncio.sleep(delay)
+    raise RuntimeError(f"{name} nije dostupan nakon {attempts} pokušaja")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    await db.connect()
+    await wait_ready("PostgreSQL")
     logger.info("Query API spreman")
     yield
     await db.close()
